@@ -109,7 +109,7 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0 0 8px;font-weight:800}
 <fieldset><legend>Som</legend><div class="seg" id="snd"></div></fieldset>
 <fieldset id="how1" hidden style="width:100%"><legend>Celulares</legend><div class="seg" id="multi"></div></fieldset>
 <div id="sala" hidden style="width:100%">
-<div id="out"><label for="me">Seu nome</label><input id="me" maxlength="18" autocomplete="off" placeholder="Como te chamam">
+<div id="out"><label for="me">Seu nome</label><input id="me" maxlength="18" autocomplete="off" placeholder="Como te chamam"><p class="hint">Use um apelido: os nomes passam por um servidor público.</p>
 <div class="row"><button class="cta" id="mk">Criar sala</button></div>
 <p class="hint" style="margin-top:20px">Já criaram? Digite o código da sala.</p>
 <div class="row"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="Código" aria-label="Código da sala"><button class="sec" id="jn" style="color:var(--uva)">Entrar</button></div></div>
@@ -229,7 +229,7 @@ w:'Guarda-chuva,Controle remoto,Ventilador,Liquidificador,Escada,Tesoura,Óculos
 w:'Amarelinha,Esconde-esconde,Pega-pega,Bolinha de gude,Pião,Pipa,Gibi,Turma da Mônica,Merenda,Recreio,Pique-bandeira,Queimada,Cinco Marias,Massinha,Lancheira,Dente de leite,Fada do dente,Bicho-papão,Cama elástica,Balanço,Gangorra,Carrinho de rolimã,Ioiô,Boneca,Videogame,Tamagotchi,Desenho animado,Geladinho,Figurinha repetida,Álbum da Copa,Dança das cadeiras,Telefone sem fio,Batata quente,Estátua,Morto-vivo,Chapeuzinho Vermelho,Saci-pererê,Cuca,Três porquinhos,Sítio do Picapau Amarelo,Festa do pijama,Passeio da escola'}
 ].map(d=>({...d,w:d.w.split(',')}));
 const MIX={id:'mix',n:'Tudo misturado',c:'#ffd23f',w:D.filter(d=>d.id!='mus').flatMap(d=>d.w)};
-const on=()=>!!R.code,G=()=>on()?R.list.map(p=>p.id==me.id?me:p).concat(R.list.some(p=>p.id==me.id)?[]:[me]):cfg.pl;
+const on=()=>!!R.code,G=()=>on()?[...R.list,me].sort((a,b)=>a.j-b.j):cfg.pl;
 const nextUp=()=>G().reduce((a,b)=>b.r<a.r?b:a);
 const load=(k,f)=>{try{return JSON.parse(localStorage.getItem('natesta-'+k))??f}catch{return f}};
 const save=(k,v)=>{try{localStorage.setItem('natesta-'+k,JSON.stringify(v))}catch{}};
@@ -237,7 +237,7 @@ const cfg=load('cfg',{time:60,snd:1,turn:0}),used=load('used',{});
 // dentro do Claude a página roda num quadro que bloqueia a conexão entre celulares
 const framed=self!==top||!!window.claude;
 const me=load('me',null)||{id:Math.random().toString(36).slice(2)+Date.now().toString(36),n:'',p:0,r:0,e:0,u:[]};
-const R={code:'',host:false,list:[],e:1,k:0,conns:new Set,out:new Set};
+const R={code:'',host:false,inn:false,list:[],e:0,k:0,cl:[],out:new Set};me.j??=Date.now();
 cfg.multi??=0;if(!cfg.pl)cfg.pl=cfg.teams>1?cfg.pts.slice(0,cfg.teams).map((p,i)=>({n:'Time '+(i+1),p,r:0})):[];
 const MAX=10,P=cfg.pl,nm=p=>p.n.trim()||'Jogador '+(G().indexOf(p)+1),vez=()=>on()?me:P[cfg.turn];
 const keep=()=>save('cfg',cfg);
@@ -339,67 +339,67 @@ const turn=()=>{if(!on()&&P.length){cfg.turn=(cfg.turn+1)%P.length;keep()}};
 $('again').onclick=()=>{turn();open(deck)};$('back').onclick=()=>{turn();home()};
 
 // ---------- Sala: cada um no seu celular ----------
-// Os celulares conversam direto entre si (WebRTC). O servidor público do PeerJS só apresenta um ao outro.
-// Cada celular é dono dos próprios pontos e manda o estado inteiro, então queda de conexão não perde nada.
-const LIB='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',QR='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',PRE='natesta-br-';
+// Cada celular publica o próprio placar em servidores MQTT públicos, que guardam a última versão por 12 h.
+// Usa três ao mesmo tempo: basta um funcionar. Ninguém depende do celular de quem criou a sala.
+const LIB='https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js',QR='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+const HOSTS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 const libs={},lib=u=>libs[u]??=new Promise((y,n)=>{const e=document.createElement('script');e.src=u;e.onload=y;e.onerror=()=>{delete libs[u];n()};document.head.append(e)});
-const saveMe=()=>{save('me',me);save('room',{code:R.code,host:R.host,list:R.host?R.list:[],e:R.e})};
+const saveMe=()=>{save('me',me);save('room',{code:R.code,host:R.host,list:R.list,e:R.e,inn:R.inn})};
 const num=v=>Math.max(0,Math.min(9999,v|0));
-const clean=o=>({id:String(o.id).slice(0,40),n:String(o.n??'').slice(0,18),p:num(o.p),r:num(o.r),e:num(o.e),u:(Array.isArray(o.u)?o.u:[]).slice(-600).map(w=>String(w).slice(0,60))});
+const clean=o=>({id:String(o.id).slice(0,40),n:String(o.n??'').slice(0,18),p:num(o.p),r:num(o.r),e:num(o.e),s:+o.s||0,j:+o.j||0,u:(Array.isArray(o.u)?o.u:[]).slice(-300).map(w=>String(w).slice(0,60))});
+const zero=p=>Object.assign(p,{p:0,r:0,u:[],e:R.e});
 const say=t=>$('st').textContent=t,err=t=>$('err').textContent=t;
-const tx=(c,d)=>{try{if(c?.open)c.send(d)}catch{}};
-const all=()=>({t:'all',e:R.e,list:R.list});
-const cast=()=>{for(const c of R.conns)tx(c,all())};
-function push(){if(!on())return;if(R.host){R.list=G();cast();saveMe()}else tx(R.conn,{t:'me',me});drawRoom()}
-function drawRoom(){if(!on())return;const g=G(),nx=nextUp();$('cod').textContent=R.code;$('rz').hidden=!R.host;$('lv').textContent=R.host?'Encerrar sala':'Sair da sala';
+const base=()=>'natesta-br/v2/'+R.code+'/',live=()=>R.cl.filter(c=>c.connected).length;
+const pub=(t,v)=>{for(const c of R.cl)if(c.connected)c.publish(base()+t,v===''?'':JSON.stringify(v),{retain:true,qos:1,properties:{messageExpiryInterval:43200}})};
+function push(){if(!on())return;me.s=Math.max(Date.now(),(me.s||0)+1);me.u=me.u.slice(-300);if(R.inn)pub('p/'+me.id,me);saveMe();drawRoom()}
+const drop=id=>{R.out.add(id);R.list=R.list.filter(p=>p.id!=id);pub('out/'+id,1);pub('p/'+id,'')};
+function status(){if(!on())return;const n=live();say(R.inn?(n?`Conectado (${n} de ${HOSTS.length} servidores)`:R.slow?'Sem conexão. Esta rede pode estar bloqueando: tente o 4G ou outro Wi-Fi.':'Conectando…')
+ :!n?(R.slow?'Sem conexão. Esta rede pode estar bloqueando: tente o 4G ou outro Wi-Fi.':'Conectando…'):R.late?'Não achei essa sala. Confira o código com quem criou.':'Procurando a sala…')}
+function drawRoom(){if(!on())return;const g=G(),nx=nextUp();$('cod').textContent=R.code;$('rz').hidden=!R.host;
  $('who').replaceChildren(...g.map(p=>{const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('small'),c=document.createElement('span');li.className=p==nx?'nx':'';
   a.textContent=nm(p)+(p==me?' (você)':'');b.textContent=p.r==1?'1 rodada':p.r+' rodadas';c.textContent=p.p;c.style.fontSize='20px';li.append(a,b,c);
-  if(R.host&&p!=me){const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Remover '+nm(p));x.onclick=()=>{R.list=G().filter(q=>q.id!=p.id);R.out.add(p.id);for(const k of R.conns)if(k.pid==p.id)tx(k,{t:'out'});push()};li.append(x)}return li}));
+  if(R.host&&p!=me){const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Remover '+nm(p));x.onclick=()=>{drop(p.id);saveMe();drawRoom()};li.append(x)}return li}));
  $('nxt').textContent=g.length<2?'Esperando o pessoal entrar.':`Vez de ${nm(nx)}, que jogou menos rodadas. Escolha um baralho no seu próprio celular.`;
  if(mode=='result')drawRank()}
-function hostGot(c,d){if(d?.t=='bye'){R.list=G().filter(p=>p.id!=c.pid);c.close();push();return}
- if(d?.t!='me'||!d.me?.id)return;const m=clean(d.me);if(m.id==me.id)return;if(R.out.has(m.id)){tx(c,{t:'out'});return}c.pid=m.id;
- if(m.e!=R.e){tx(c,all());return}
- const i=R.list.findIndex(p=>p.id==m.id);if(i<0&&G().length>=MAX){tx(c,{t:'full'});return}
- const old=JSON.stringify(R.list[i]);if(i<0)R.list=[...G(),m];else R.list[i]=m;
- if(old!=JSON.stringify(m))push();else tx(c,all())}
-function guestGot(d){R.seen=Date.now();if(d?.t=='full'||d?.t=='out'){exit();err(d.t=='full'?'A sala já tem 10 jogadores.':'Quem criou a sala removeu você.');return}
- if(d?.t!='all'||!Array.isArray(d.list))return;say('Conectado');R.list=d.list.slice(0,MAX).map(clean);
- const e=num(d.e);if(e!=me.e){if(me.e){me.p=me.r=0;me.u=[]}me.e=R.e=e;tx(R.conn,{t:'me',me})}saveMe();drawRoom()}
-const again=(ms=4000)=>{clearTimeout(R.re);R.re=setTimeout(()=>on()&&connect(),ms)};
-async function connect(){const k=++R.k,ok=()=>k==R.k&&on();clearTimeout(R.re);say('Conectando…');R.seen=Date.now();
- try{R.peer?.destroy()}catch{}R.conns=new Set;R.conn=null;
- try{await lib(LIB)}catch{if(ok()){say('Sem internet. Tentando de novo…');again()}return}
- if(!ok())return;
- const p=R.peer=R.host?new Peer(PRE+R.code):new Peer();
- p.on('error',e=>{if(!ok())return;if(e.type=='unavailable-id'){if(R.fresh){R.code=mkCode();drawInvite();connect();return}say('Reabrindo a sala…')}
-  else say(e.type=='peer-unavailable'?'Sala não encontrada. Confira o código e se quem criou está com o jogo aberto.':'Sem conexão. Tentando de novo…');again()});
- p.on('disconnected',()=>{if(ok()&&!p.destroyed)setTimeout(()=>{try{if(ok()&&p.disconnected&&!p.destroyed)p.reconnect()}catch{}},1500)});
- p.on('open',()=>{if(!ok())return;
-  if(R.host){R.fresh=false;say('Sala aberta. Deixe o jogo aberto neste celular.');push();return}
-  if(R.conn)return;const c=R.conn=p.connect(PRE+R.code,{reliable:true});
-  c.on('open',()=>{if(ok())tx(c,{t:'me',me})});c.on('data',d=>{if(ok())guestGot(d)});c.on('close',()=>{if(ok()){say('Reconectando…');again(1500)}})});
- if(R.host)p.on('connection',c=>{R.conns.add(c);c.on('data',d=>{if(ok())hostGot(c,d)});c.on('close',()=>R.conns.delete(c))})}
-const beat=()=>{if(!on()||R.host)return;if(Date.now()-R.seen>14000)connect();else tx(R.conn,{t:'me',me})};
-setInterval(beat,5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)beat()});
+function join(){if(!on()||R.inn)return;if(R.list.filter(p=>p.id!=me.id).length>=MAX){exit();err('A sala já tem 10 jogadores.');return}R.inn=true;push();status()}
+function got(t,v){if(t=='sala'){const e=num(v.e);if(e>R.e){R.e=e;R.list.forEach(zero)}
+  if(me.e<R.e){if(me.e)zero(me);me.e=R.e;if(R.inn)push()}
+  if(!R.inn&&!R.jt)R.jt=setTimeout(join,1200);return}
+ const [k,id]=t.split('/');
+ if(k=='out'){if(id==me.id){if(R.inn){exit();err('Quem criou a sala removeu você.')}return}R.out.add(id);R.list=R.list.filter(p=>p.id!=id)}
+ else if(k=='p'){const m=clean(v);if(m.id!=id||id==me.id||R.out.has(id))return;const o=R.list.find(p=>p.id==id);if(o&&o.s>=m.s)return;
+  if(m.e<R.e)zero(m);R.list=[...R.list.filter(p=>p.id!=id),m]}
+ else return;saveMe();drawRoom()}
+const stop=()=>{for(const c of R.cl)try{c.end(true)}catch{}R.cl=[]};
+async function connect(){const k=++R.k,ok=()=>k==R.k&&on();stop();clearTimeout(R.jt);R.jt=0;R.slow=R.late=false;status();
+ setTimeout(()=>{if(ok()&&!live()){R.slow=true;status()}},20000);
+ try{await lib(LIB)}catch{if(ok()){say('Sem internet. Tentando de novo…');setTimeout(()=>ok()&&connect(),4000)}return}
+ if(!ok())return;let first=true;
+ R.cl=HOSTS.map(u=>{const c=mqtt.connect(u,{protocolVersion:5,clean:true,keepalive:30,reconnectPeriod:3000,connectTimeout:12000,clientId:'nt'+Math.random().toString(36).slice(2,12)});
+  c.on('connect',()=>{if(!ok())return;c.subscribe(base()+'#',{qos:1});if(R.host)pub('sala',{e:R.e});if(R.inn)pub('p/'+me.id,me);
+   if(first){first=false;setTimeout(()=>{if(ok()&&!R.inn){R.late=true;status()}},9000)}status()});
+  c.on('message',(t,m)=>{if(!ok()||!t.startsWith(base()))return;const x=m.toString();if(!x)return;let v;try{v=JSON.parse(x)}catch{return}if(v)got(t.slice(base().length),v)});
+  c.on('close',()=>{if(ok())status()});c.on('error',()=>{});return c})}
+// o iPhone corta a conexão com o navegador em segundo plano: refaz ao voltar
+let hid=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hid=Date.now();else if(on()&&Date.now()-hid>2500)connect()});
 const mkCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[b%24]).join('');
 const web=location.protocol.startsWith('http'),link=()=>location.href.split('#')[0]+'#sala-'+R.code;
 function drawInvite(){drawRoom();$('qr').hidden=true;$('inv').textContent='Enviar convite';if(!web)return;const c=R.code;lib(QR).then(()=>{if(c!=R.code)return;const q=qrcode(0,'M');q.addData(link());q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true});$('qr').hidden=false}).catch(()=>{})}
 function enter(code,host){const n=$('me').value.trim();if(!n){err('Escreva seu nome primeiro.');$('me').focus();return}
- err('');const same=load('room',{}).code==code;me.n=n;if(!same){me.id=Math.random().toString(36).slice(2)+Date.now().toString(36);me.p=me.r=0;me.u=[];me.e=host?1:0}
- Object.assign(R,{code,host,fresh:host&&!same,list:[],e:host?1:me.e,out:new Set});saveMe();ui();drawInvite();connect()}
-function exit(){R.k++;clearTimeout(R.re);R.code='';try{R.peer?.destroy()}catch{}R.list=[];save('room',{});try{history.replaceState(null,'',location.pathname+location.search)}catch{}ui()}
+ err('');Object.assign(me,{id:Math.random().toString(36).slice(2)+Date.now().toString(36),n,p:0,r:0,u:[],e:host?1:0,s:0,j:Date.now()});
+ Object.assign(R,{code,host,inn:host,list:[],e:host?1:0,out:new Set});saveMe();ui();drawInvite();connect()}
+function exit(){R.k++;clearTimeout(R.jt);stop();R.code='';R.list=[];save('room',{});try{history.replaceState(null,'',location.pathname+location.search)}catch{}ui()}
 $('mk').onclick=()=>enter(mkCode(),true);
 $('jn').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(!/^[A-Z]{5}$/.test(c)){err('O código tem 5 letras.');$('code').focus();return}enter(c,false)};
 $('code').onkeydown=e=>{if(e.key=='Enter')$('jn').click()};
-$('rz').onclick=()=>{R.e++;me.e=R.e;me.p=me.r=0;me.u=[];R.list=G().map(p=>p==me?me:{...p,p:0,r:0,u:[],e:R.e});push()};
-let sure=0;$('lv').onclick=()=>{if(R.host&&Date.now()-sure>4000){sure=Date.now();$('lv').textContent='Toque de novo para encerrar';return}sure=0;tx(R.conn,{t:'bye'});setTimeout(exit,R.host?0:150)};
+$('rz').onclick=()=>{R.e++;R.list.forEach(zero);zero(me);pub('sala',{e:R.e});push()};
+let sure=0;$('lv').onclick=()=>{if(Date.now()-sure>4000){sure=Date.now();$('lv').textContent='Toque de novo para sair';return}sure=0;$('lv').textContent='Sair da sala';drop(me.id);setTimeout(exit,500)};
 $('inv').onclick=async()=>{const t=web?link():R.code;try{if(navigator.share&&web)await navigator.share({title:'Na testa',text:'Entra na sala '+R.code,url:t});else{await navigator.clipboard.writeText(t);$('inv').textContent='Copiado'}}catch(e){if(e.name!='AbortError')$('inv').textContent='Passe o código'}};
 function ui(){const m=cfg.multi&&!framed;$('how1').hidden=framed;$('sala').hidden=!m;$('local').hidden=!!m;$('out').hidden=on();$('in').hidden=!on();if(!m&&on())exit()}
 if(!framed){seg('multi','multi',[[0,'Um para todos'],[1,'Cada um no seu']]);$('me').value=me.n;
  const h=/^#sala-([A-Z]{5})$/i.exec(location.hash)?.[1].toUpperCase(),o=load('room',{});
  if(h){cfg.multi=1;seg('multi','multi',[[0,'Um para todos'],[1,'Cada um no seu']])}
- if(cfg.multi&&o.code&&(!h||h==o.code)&&me.n){Object.assign(R,{code:o.code,host:!!o.host,e:o.e||1,list:(o.list||[]).map(clean)});ui();drawInvite();connect()}
+ if(cfg.multi&&o.code&&(!h||h==o.code)&&me.n){Object.assign(R,{code:o.code,host:!!o.host,inn:o.inn??true,e:o.e||0,list:(o.list||[]).map(clean).filter(p=>p.id!=me.id)});ui();drawInvite();connect()}
  else{ui();if(h){$('code').value=h;$('sala').scrollIntoView({block:'center'});$('me').focus({preventScroll:true})}}
  addEventListener('hashchange',()=>{const c=/^#sala-([A-Z]{5})$/i.exec(location.hash)?.[1].toUpperCase();if(c&&c!=R.code)location.reload()})}
 else ui();
